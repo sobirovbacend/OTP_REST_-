@@ -1,86 +1,101 @@
-from django.shortcuts import render,get_object_or_404
+import random
+from django.core.cache import cache
 from drf_yasg.utils import swagger_auto_schema
-from .serializers import *
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
 from rest_framework import status
-from .models import *
-from rest_framework.views import *
-from rest_framework.viewsets import ModelViewSet
 from rest_framework.decorators import action
-from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
-from rest_framework_simplejwt.tokens import *
-from .make_token import *
-from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
-from rest_framework import viewsets, permissions
-from .utils import generate_otp
-# Create your views here.
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework.viewsets import ModelViewSet
+from .serializers import *
+from datetime import timedelta
+from django.utils import timezone
 
-class UserModelViewSet(ModelViewSet):
+class UserViewSet(ModelViewSet):
     queryset = User.objects.all()
-    serializer_class = UserSerializers
+    serializer_class = UserSerializer
+#
 
-class LoginUser(APIView):
-    permission_classes = [permissions.AllowAny]
 
-    @swagger_auto_schema(request_body=LoginSerializer, responses={200: TokenSerializer()})
-    def post(self, request):
-        """Foydalanuvchini login qilish va token olish"""
-        serializer = LoginSerializer(data=request.data)
+class TodoViewSet(ModelViewSet):
+    queryset = Todo.objects.all()
+    serializer_class = TodoSerializer
+    permission_classes = [IsAuthenticated]
+
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Todo.objects.none()
+        return Todo.objects.filter(user=self.request.user)
+
+    @action(detail=False, methods=['GET'])
+    def oneweekresult(self,request):
+        one_week_ago = timezone.now() - timedelta(days=7)
+        todos = Todo.objects.filter(user=request.user,created_at__gte=one_week_ago)
+        serializer = self.get_serializer(todos, many=True)
+        return Response(serializer.data)
+
+
+    @action(detail=False, methods=['GET'])
+    def done_tasks(self,request):
+        todos = Todo.objects.filter(user=request.user,is_done =True)
+        serializer = self.get_serializer(todos, many=True)
+        return Response(serializer.data)
+
+
+    @action(detail=False, methods=['GET'])
+    def not_done_tasks(self,request):
+        todos = Todo.objects.filter(user=request.user,is_done =False)
+        serializer = self.get_serializer(todos, many=True)
+        return Response(serializer.data)
+
+
+class PhoneRegister(APIView):
+    @swagger_auto_schema(request_body=PhoneRegisterSerializer)
+    def post(self,request):
+        serializer = PhoneRegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        username = serializer.validated_data['username']
-        password = serializer.validated_data['password']
+        phone = serializer.validated_data['phone']
+        code = random.randint(100000,999999)
+        cache.set(f"otp_{phone}", code, timeout=180)
+        print(f"Shu nomerning [{phone}] tasdiqlash kodi:{code}")
 
-        user = get_object_or_404(User, username=username)
+        return Response({"status": True, 'code':'code terminalda!: '}, status.HTTP_200_OK)
 
-        if not user.check_password(password):
-            return Response({'detail': 'Noto\'g\'ri parol.'}, status=400)
 
-        # Tokenlarni olish
-        tokens = get_tokens_for_user(user)
 
-        # Serializer orqali Response ga o'tkazish
-        token_serializer = TokenSerializer(data=tokens)
-        token_serializer.is_valid(raise_exception=True)
-
-        return Response(token_serializer.data, status=200)
-
-class SendOTP(APIView):
-    @swagger_auto_schema(request_body=UserSerializers)
-    def post(self, request):
-        serializer = UserSerializers(data=request.data)
+class PhoneConfirm(APIView):
+    @swagger_auto_schema(request_body=PhoneConfirmSerializer)
+    def post(self,request):
+        serializer = PhoneConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        phone = request.data.get("phone")
 
-        code = generate_otp()
-        OTP.objects.create(
-            phone=serializer.validated_data['phone'],
-            code=code,
-            username=serializer.validated_data['username'],
-            password=serializer.validated_data['password']
-        )
+        phone = serializer.validated_data['phone']
+        code = serializer.validated_data['code']
+        real_code = cache.get(f"otp_{phone}")
 
-        print("Kod",code)
-        return Response({"message": "OTP sent successfully", "phone": phone})
-    
-class StaffRegister(APIView):
-    @swagger_auto_schema(request_body=VerifyOTPSerializer)
-    def post(self, request):
-        code = request.data.get("otp")
-        otp_obj = OTP.objects.filter(code=code).last()
+        if str(code) == str(real_code):
+            cache.set(f'confirm:{phone}', True,timeout=180)
+            return Response({"status": True, 'massage': 'phone confirmed! tasdiqlandi register qilish mumkun'})
+        else:
+            return Response({"status": False, 'massage':' code hato!!!'},status= status.HTTP_400_BAD_REQUEST)
 
-        if not otp_obj or not otp_obj.is_valid():
-            return Response({"error": "Invalid OTP"}, status=400)
 
-        User.objects.create_user(
-            username=otp_obj.username,
-            password=otp_obj.password,
-            phone=otp_obj.phone
-        )
-
-     
-        otp_obj.delete()
-
-        return Response({"message": "User created successfully"}, status=201)
+class UserRegister(APIView):
+    @swagger_auto_schema(request_body=RegisterSerializer)
+    def post(self,request):
+        serializer = RegisterSerializer(data=request.data)
+        if serializer.is_valid(raise_exception=True):
+            phone = serializer.validated_data['phone']
+            result = cache.get(f"confirm:{phone}")
+            if result:
+                serializer.save(is_user=True)
+                return Response({'status':True,'massage': "Registerdan otildi"},status.HTTP_200_OK)
+            else:
+                return Response({'status':False,'massage': "Registerdan otilmadi afsus"},status=status.HTTP_404_NOT_FOUND)
+        else:
+            return Response({'status':False,'massage':serializer.errors},status=status.HTTP_400_BAD_REQUEST)

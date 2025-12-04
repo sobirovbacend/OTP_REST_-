@@ -1,59 +1,57 @@
+from django.contrib.auth.base_user import BaseUserManager
+from django.contrib.auth.models import AbstractUser, PermissionsMixin
 from django.db import models
-from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
-from django.utils import timezone
-from datetime import timedelta
-class CustomUserManager(BaseUserManager):
-    def create_user(self, username , password = None , **extra_fields):
+
+
+class CustomerUserManager(BaseUserManager):
+    def create_user(self, username, password, **extra_fields):
         if not username:
-           raise ValueError('Username kiritilishi shart!')
-
-        user = self.model(username = username , **extra_fields)
+            raise ValueError('Username kiritilishi shart')
+        user = self.model(username=username, **extra_fields)
         user.set_password(password)
-        user.save(using = self._db)
-
+        user.save(using=self._db)
         return user
-    
-    def create_superuser(self , username , password , **extra_fields):
-        extra_fields.setdefault('is_admin', True)
-        extra_fields.setdefault('is_staff' , True)
 
-        if extra_fields.get('is_admin') is not True:
-            raise ValueError("Superuser is_admin = True bo'lishi kerak!")
+
+    def create_superuser(self,username,password,**extra_fields):
+        extra_fields.setdefault('is_superuser',True)
+        extra_fields.setdefault('is_staff',True)
+
+        if extra_fields.get('is_superuser') is not True:
+            raise ValueError('Superuser is_superuser=True bolishi kerak')
+
         if extra_fields.get('is_staff') is not True:
-            raise ValueError("Superuser is_staff = Ture bo'lishi kerak! ")
+            raise ValueError('Superuser is_staff=True bolishi kerak')
 
-        return self.create_user(username , password , **extra_fields)        
+        return self.create_user(username,password,**extra_fields)
 
-class User(AbstractBaseUser , PermissionsMixin):
-    username = models.CharField(max_length=50 , unique=True)
-    email = models.EmailField(unique=True , null=True , blank=True)
-    is_admin = models.BooleanField(default=True)
-    is_staff = models.BooleanField(default=True)
+
+class User(AbstractUser,PermissionsMixin):
+    phone = models.CharField(max_length=13,unique=True)
+    is_admin= models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
-    is_student = models.BooleanField(default=True)
-    is_teacher = models.BooleanField(default=True)
-    phone = models.CharField(max_length=15 , unique=True , null= True , blank=True)
+    is_staff = models.BooleanField(default=False)
+    is_student = models.BooleanField(default=False)
+    is_teacher = models.BooleanField(default=False)
+    is_user = models.BooleanField(default=False)
 
-    objects = CustomUserManager()
+    objects = CustomerUserManager()
 
-    USERNAME_FIELD = 'username'
+    USERNAME_FIELD = 'phone'
     REQUIRED_FIELDS = []
 
+
     def __str__(self):
-        return self.username
-    
-    @property
-    def is_superuser(self):
-        return self.is_admin
-    
-class OTP(models.Model):
-    phone = models.CharField(max_length=15)
-    code = models.CharField(max_length=6)
-    username = models.CharField(max_length=150, blank=True, null=True)
-    password = models.CharField(max_length=128, blank=True, null=True)
+        return self.phone
+
+
+class Todo(models.Model):
+    title = models.CharField(max_length=256)
+    description = models.TextField(blank=True,null=True)
+    is_done = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    user = models.ForeignKey(User,on_delete=models.CASCADE)
 
-    def is_valid(self):
-        return timezone.now() <= self.created_at + timedelta(minutes=5)
-    
-
+    def __str__(self):
+        return self.title

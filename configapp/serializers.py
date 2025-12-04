@@ -1,53 +1,45 @@
-from .models import *
 from rest_framework import serializers
-from rest_framework.serializers import ModelSerializer
-from attr import *
-from django.contrib.auth import authenticate
+from .models import *
+
+class TodoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Todo
+        fields = '__all__'
 
 
-
-class UserSerializers(serializers.ModelSerializer):
+class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['username' , 'email' , 'password' , 'phone']
-        read_only_fields = ['is_admin' , 'is_staff' , 'is_active']
+        # fields = '__all__'
+        fields = ['first_name','last_name','phone','username','password']
 
-class LoginSerializer(serializers.Serializer):
-    username = serializers.CharField()
-    password = serializers.CharField(write_only = True)
+        def create(self, validated_data):
+            user = User(**validated_data)
+            user.set_password(validated_data['password'])
+            user.save()
+            return user
+
+class PhoneRegisterSerializer(serializers.Serializer):
+    phone = serializers.CharField()
+
+    def validate_phone(self,value):
+        if User.objects.filter(phone=value).exists():
+            raise serializers.ValidationError("Xato phone nomer bor!! ")
+        return value
 
 
-    def validate(self, attrs):
-        username = attrs.get('username')
-        password = attrs.get('password')
+class PhoneConfirmSerializer(serializers.Serializer):
+    phone = serializers.CharField()
+    code = serializers.IntegerField()
 
-        try:
-            user = User.objects.get(username = username)
-        except User.DoesNotExist:
-            raise serializers.ValidationError(
-                {
-                    'success' : False,
-                    'delail': "User does not exist"
-                }
-            )
-        
-        auth_user = authenticate(username = user.username , password = password)
-        if auth_user is None:
-            raise serializers.ValidationError(
-                {
-                    'success' : False,
-                    'detail': "Username or password is invalid"
-                }
-            )
-        
-        attrs['user'] = auth_user
-        return attrs
-    
 
-class TokenSerializer(serializers.Serializer):
-    access = serializers.CharField()
-    refresh = serializers.CharField() 
-   
+class RegisterSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ['first_name','last_name','phone','username','password']
 
-class VerifyOTPSerializer(serializers.Serializer):
-    otp = serializers.CharField(max_length=6)
+    def create(self,validated_data):
+        user = User(**validated_data)
+        user.set_password(validated_data['password'])
+        user.save()
+        return user
